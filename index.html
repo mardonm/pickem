@@ -3,7 +3,6 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="pickem-api" content="https://singapore-pickem.mardonm-pickem.workers.dev">
 <meta name="theme-color" content="#0d1218">
 <title>Singapore Major 2026 | CS2 Pick’Em</title>
 <style>
@@ -102,7 +101,7 @@ body{background:radial-gradient(ellipse at 28% 0,#322023 0,transparent 40rem),#0
   <span id="connection" class="badge"><span class="dot"></span> Loading</span>
 </header>
 <section class="hero" aria-label="Tournament">
-  <div><span class="eyebrow">PGL Major · 2–13 December 2026</span><h1>Singapore <span>Pick’Em</span></h1><p>Make your picks and follow the results.</p></div>
+  <div><span class="eyebrow">PGL Major · 2–13 December 2026</span><h1>Singapore <span>Pick’Em</span></h1><p>Final results and everyone’s saved picks.</p></div>
   <div class="hero-side"><div id="hero-crests" class="hero-crests" aria-hidden="true"></div><div id="deadline" class="deadline"></div></div>
 </section>
 <nav class="nav" aria-label="Main navigation">
@@ -475,12 +474,13 @@ function bracketActions(projection,entry) {
   const closed = setClosed('swiss');
   const allDone = projection.complete;
   const note = entry ? (entry.local ? 'Saved on this device' : 'Saved bracket') :
-    closed ? 'Stage 3 picks are locked. You can still simulate.' :
+    practice ? practiceNote() :
+    closed ? 'Final Stage 3 results. Open a player on the leaderboard to see their bracket.' :
     (saved ? 'Saved. ' : '')+'Edits close '+dateTime(state.deadlines.swiss)+'.'+(!allDone?' Finish all 33 series to save.':'');
   const buttons = entry
-    ? '<button class="button" data-action="close-entry-bracket">Back to '+(entry.fromBoard?'leaderboard':'simulator')+'</button>'
+    ? '<button class="button" data-action="close-entry-bracket">Back to '+(entry.fromBoard?'leaderboard':'results')+'</button>'
     : (saved ? (saved.bracket?'<button class="button" data-action="show-saved-bracket">View saved bracket</button>':'<button class="button" data-action="show-legacy-picks">View saved picks</button>') : '')+
-      '<button class="button primary" data-submit="swiss"'+disabled(!allDone||closed)+'>'+(closed?'Picks locked':saved?'Save changes':'Save bracket')+'</button>';
+      (practice?'':'<button class="button" data-view="board">View leaderboard</button>')+practiceButtons();
   return '<div class="bracket-save"><span id="pick-help" aria-live="polite">'+note+'</span><div class="bracket-tools">'+
     (localEntry?.swiss && (!entry || entry.local)?'<button class="button ghost" data-action="export-card">Download local card</button>':'')+
     buttons+'<button class="button ghost" data-action="rules">Scoring</button></div></div>';
@@ -488,16 +488,16 @@ function bracketActions(projection,entry) {
 function simulator() {
   const entry = viewedBracket;
   const projection = entry ? swiss(entry.fixtures ?? OPENERS,entry.swiss.bracket) : simulated();
-  const real = official();
+  const real = practice ? projection : official();
   const resolved = projection.rounds.flat().filter(m=>m.winner).length;
   const active = projection.rounds[activeRound-1] ?? [];
   const canEdit = !entry && active.some(m=>!m.confirmed);
   return '<section class="card bracket-wrap" id="swiss-bracket"><div class="bracket-top"><div><span class="kicker">Stage 3 · Best of three</span><h2>'+
-    (entry?html(entry.nick)+'’s bracket':'Swiss bracket')+'</h2><p>'+
-    (entry?'The original series picks and predicted outcomes.':'Pick a winner. Both teams move to their new record groups right away.')+
+    (entry?html(entry.nick)+'’s bracket':practice?'My bracket':'Swiss bracket')+'</h2><p>'+
+    (entry?'The original series picks and predicted outcomes.':practice?'Pick a winner. Both teams move to their new record groups right away.':'All 33 series with final scores.')+
     '</p></div><div class="bracket-meter"><span class="chip">'+resolved+' / 33 RESOLVED</span><progress value="'+resolved+'" max="33" aria-label="Resolved series"></progress></div></div>'+
     '<div class="round-nav" aria-label="Swiss round navigation">'+Array.from({length:6},(_,i)=>'<button class="button" data-round="'+(i+1)+'"'+selected(activeRound===i+1)+'>'+(i===5?'Outcomes':'Round '+(i+1))+'</button>').join('')+'</div>'+
-    (!entry?'<div class="round-controls"><div class="bracket-tools"><button class="button" data-action="seed"'+disabled(!canEdit)+'>Higher seed</button><button class="button" data-action="random"'+disabled(!canEdit)+'>Randomize round</button><button class="button ghost" data-action="reset-round"'+disabled(!canEdit||!active.some(m=>sim[m.key]&&!m.confirmed))+'>Clear round</button><button class="button ghost" data-action="reset-sim">Reset to results</button></div></div>':'')+
+    (canEdit?'<div class="round-controls"><div class="bracket-tools"><button class="button" data-action="seed"'+disabled(!canEdit)+'>Higher seed</button><button class="button" data-action="random"'+disabled(!canEdit)+'>Randomize round</button><button class="button ghost" data-action="reset-round"'+disabled(!canEdit||!active.some(m=>sim[m.key]&&!m.confirmed))+'>Clear round</button></div></div>':'')+
     bracketActions(projection,entry)+'<div class="bracket-scroll" tabindex="0" role="region" aria-label="Full Swiss bracket, horizontally scrollable"><div class="swiss-grid"><canvas class="routes" aria-hidden="true"></canvas>'+
     GRID_COLUMNS.map((groups,i)=>'<section class="round-column" data-column="'+(i+1)+'" data-current="'+(activeRound===i+1)+'"><header class="round-title"><strong>'+
       (i===5?'Outcome':'Round '+(i+1))+'</strong><small>'+(['8 series','8 series','8 series','6 series','3 series',''][i])+'</small></header><div class="round-groups">'+
@@ -552,7 +552,9 @@ document.fonts?.ready.then(redrawBrackets);
 
 const $ = selector => document.querySelector(selector);
 const main = $('#main'), dialog = $('#dialog');
-const API = $('meta[name="pickem-api"]').content.trim().replace(/\/+$/,'');
+// Static archive: results and picks saved from the tournament database. No server is needed.
+const ARCHIVE = {"savedAt":"2026-12-26T15:10:21.529Z","matches":[{"key":"1:100.fal","round":1,"a":"fal","b":"100","start":"2026-12-02T04:08:05.000Z","bo":3,"status":"finished","slot":null,"winner":"fal","winnerMaps":2,"loserMaps":1},{"key":"1:leg.navi","round":1,"a":"leg","b":"navi","start":"2026-12-02T09:28:30.000Z","bo":3,"status":"finished","slot":null,"winner":"navi","winnerMaps":2,"loserMaps":0},{"key":"1:ast.spi","round":1,"a":"spi","b":"ast","start":"2026-12-02T07:18:43.000Z","bo":3,"status":"finished","slot":null,"winner":"spi","winnerMaps":2,"loserMaps":0},{"key":"1:bet.nem","round":1,"a":"bet","b":"nem","start":"2026-12-02T04:05:23.000Z","bo":3,"status":"finished","slot":null,"winner":"nem","winnerMaps":2,"loserMaps":1},{"key":"1:aur.one","round":1,"a":"aur","b":"one","start":"2026-12-02T11:44:28.000Z","bo":3,"status":"finished","slot":null,"winner":"one","winnerMaps":2,"loserMaps":0},{"key":"1:fur.nip","round":1,"a":"fur","b":"nip","start":"2026-12-02T12:58:56.000Z","bo":3,"status":"finished","slot":null,"winner":"fur","winnerMaps":2,"loserMaps":0},{"key":"1:fut.mouz","round":1,"a":"mouz","b":"fut","start":"2026-12-02T07:16:48.000Z","bo":3,"status":"finished","slot":null,"winner":"fut","winnerMaps":2,"loserMaps":0},{"key":"1:g2.vit","round":1,"a":"vit","b":"g2","start":"2026-12-02T09:32:59.000Z","bo":3,"status":"finished","slot":null,"winner":"g2","winnerMaps":2,"loserMaps":1},{"key":"2:ast.vit","round":2,"a":"vit","b":"ast","start":"2026-12-03T10:46:55.000Z","bo":3,"status":"finished","slot":null,"winner":"vit","winnerMaps":2,"loserMaps":0},{"key":"2:100.mouz","round":2,"a":"mouz","b":"100","start":"2026-12-03T04:03:32.000Z","bo":3,"status":"finished","slot":null,"winner":"mouz","winnerMaps":2,"loserMaps":1},{"key":"2:fur.navi","round":2,"a":"fur","b":"navi","start":"2026-12-03T11:25:24.000Z","bo":3,"status":"finished","slot":null,"winner":"fur","winnerMaps":2,"loserMaps":1},{"key":"2:aur.nip","round":2,"a":"aur","b":"nip","start":"2026-12-03T13:40:35.000Z","bo":3,"status":"finished","slot":null,"winner":"nip","winnerMaps":2,"loserMaps":1},{"key":"2:bet.leg","round":2,"a":"bet","b":"leg","start":"2026-12-03T07:18:46.000Z","bo":3,"status":"finished","slot":null,"winner":"leg","winnerMaps":2,"loserMaps":1},{"key":"2:fal.one","round":2,"a":"fal","b":"one","start":"2026-12-03T08:35:53.000Z","bo":3,"status":"finished","slot":null,"winner":"one","winnerMaps":2,"loserMaps":0},{"key":"2:fut.g2","round":2,"a":"fut","b":"g2","start":"2026-12-03T06:32:35.000Z","bo":3,"status":"finished","slot":null,"winner":"fut","winnerMaps":2,"loserMaps":0},{"key":"2:nem.spi","round":2,"a":"spi","b":"nem","start":"2026-12-03T04:01:50.000Z","bo":3,"status":"finished","slot":null,"winner":"spi","winnerMaps":2,"loserMaps":0},{"key":"3:fut.spi","round":3,"a":"fut","b":"spi","start":"2026-12-04T11:06:56.000Z","bo":3,"status":"finished","slot":null,"winner":"fut","winnerMaps":2,"loserMaps":1},{"key":"3:ast.bet","round":3,"a":"ast","b":"bet","start":"2026-12-04T10:06:33.000Z","bo":3,"status":"finished","slot":null,"winner":"bet","winnerMaps":2,"loserMaps":1},{"key":"3:mouz.nem","round":3,"a":"mouz","b":"nem","start":"2026-12-04T04:02:00.000Z","bo":3,"status":"finished","slot":null,"winner":"mouz","winnerMaps":2,"loserMaps":1},{"key":"3:navi.vit","round":3,"a":"navi","b":"vit","start":"2026-12-04T07:10:26.000Z","bo":3,"status":"finished","slot":null,"winner":"vit","winnerMaps":2,"loserMaps":1},{"key":"3:g2.leg","round":3,"a":"g2","b":"leg","start":"2026-12-04T04:02:22.000Z","bo":3,"status":"finished","slot":null,"winner":"g2","winnerMaps":2,"loserMaps":1},{"key":"3:fur.one","round":3,"a":"fur","b":"one","start":"2026-12-04T14:23:26.000Z","bo":3,"status":"finished","slot":null,"winner":"fur","winnerMaps":2,"loserMaps":0},{"key":"3:100.aur","round":3,"a":"aur","b":"100","start":"2026-12-04T13:06:01.000Z","bo":3,"status":"finished","slot":null,"winner":"aur","winnerMaps":2,"loserMaps":0},{"key":"3:fal.nip","round":3,"a":"fal","b":"nip","start":"2026-12-04T07:53:10.000Z","bo":3,"status":"finished","slot":null,"winner":"nip","winnerMaps":2,"loserMaps":0},{"key":"4:mouz.one","round":4,"a":"one","b":"mouz","start":"2026-12-05T08:03:27.000Z","bo":3,"status":"finished","slot":null,"winner":"one","winnerMaps":2,"loserMaps":1},{"key":"4:aur.fal","round":4,"a":"aur","b":"fal","start":"2026-12-05T10:53:55.000Z","bo":3,"status":"finished","slot":null,"winner":"aur","winnerMaps":2,"loserMaps":1},{"key":"4:leg.nem","round":4,"a":"nem","b":"leg","start":"2026-12-05T06:03:02.000Z","bo":3,"status":"finished","slot":null,"winner":"leg","winnerMaps":2,"loserMaps":0},{"key":"4:nip.vit","round":4,"a":"nip","b":"vit","start":"2026-12-05T06:02:26.000Z","bo":3,"status":"finished","slot":null,"winner":"vit","winnerMaps":2,"loserMaps":0},{"key":"4:bet.navi","round":4,"a":"navi","b":"bet","start":"2026-12-05T08:25:05.000Z","bo":3,"status":"finished","slot":null,"winner":"navi","winnerMaps":2,"loserMaps":0},{"key":"4:g2.spi","round":4,"a":"g2","b":"spi","start":"2026-12-05T11:26:07.000Z","bo":3,"status":"finished","slot":null,"winner":"g2","winnerMaps":2,"loserMaps":0},{"key":"5:mouz.spi","round":5,"a":"mouz","b":"spi","start":"2026-12-06T12:24:27.000Z","bo":3,"status":"finished","slot":null,"winner":"spi","winnerMaps":2,"loserMaps":1},{"key":"5:aur.navi","round":5,"a":"navi","b":"aur","start":"2026-12-06T10:03:01.000Z","bo":3,"status":"finished","slot":null,"winner":"navi","winnerMaps":2,"loserMaps":0},{"key":"5:leg.nip","round":5,"a":"nip","b":"leg","start":"2026-12-06T06:02:40.000Z","bo":3,"status":"finished","slot":null,"winner":"nip","winnerMaps":2,"loserMaps":1},{"key":"quarter:fut.navi","round":"quarter","a":"fut","b":"navi","start":"2026-12-10T12:24:49.000Z","bo":3,"status":"finished","slot":null,"winner":"navi","winnerMaps":2,"loserMaps":0},{"key":"quarter:g2.nip","round":"quarter","a":"g2","b":"nip","start":"2026-12-10T09:03:15.000Z","bo":3,"status":"finished","slot":null,"winner":"g2","winnerMaps":2,"loserMaps":0},{"key":"quarter:one.vit","round":"quarter","a":"one","b":"vit","start":"2026-12-11T09:04:16.000Z","bo":3,"status":"finished","slot":null,"winner":"one","winnerMaps":2,"loserMaps":0},{"key":"quarter:fur.spi","round":"quarter","a":"fur","b":"spi","start":"2026-12-11T12:43:03.000Z","bo":3,"status":"finished","slot":null,"winner":"fur","winnerMaps":2,"loserMaps":1},{"key":"semi:g2.navi","round":"semi","a":"g2","b":"navi","start":"2026-12-12T09:03:07.000Z","bo":3,"status":"finished","slot":null,"winner":"navi","winnerMaps":2,"loserMaps":0},{"key":"semi:fur.one","round":"semi","a":"one","b":"fur","start":"2026-12-12T12:09:42.000Z","bo":3,"status":"finished","slot":null,"winner":"fur","winnerMaps":2,"loserMaps":0},{"key":"final:fur.navi","round":"final","a":"navi","b":"fur","start":"2026-12-13T10:54:07.000Z","bo":5,"status":"finished","slot":null,"winner":"fur","winnerMaps":3,"loserMaps":1},{"key":"third:g2.one","round":"third","a":"g2","b":"one","start":"2026-12-13T06:31:20.000Z","bo":3,"status":"finished","slot":null,"winner":"g2","winnerMaps":2,"loserMaps":1}],"players":[{"id":"p1","nick":"miKu","swiss":{"sweep":["spi","vit"],"advance":["ast","fal","fur","fut","mouz","one"],"out":["leg","nem"],"bracket":{"1:fut.mouz":"fut","1:g2.vit":"vit","1:fur.nip":"fur","1:aur.one":"one","1:ast.spi":"spi","1:bet.nem":"bet","1:100.fal":"100","1:leg.navi":"navi","2:navi.vit":"vit","2:100.fur":"fur","2:one.spi":"spi","2:bet.fut":"fut","2:mouz.nem":"mouz","2:ast.aur":"ast","2:fal.nip":"fal","2:g2.leg":"g2","3:fur.vit":"vit","3:fut.spi":"spi","3:100.navi":"100","3:fal.mouz":"fal","3:ast.bet":"ast","3:g2.one":"one","3:nem.nip":"nip","3:aur.leg":"aur","4:fal.fur":"fur","4:100.fut":"fut","4:ast.one":"one","4:g2.nip":"g2","4:bet.navi":"navi","4:aur.mouz":"mouz","5:100.mouz":"mouz","5:ast.navi":"ast","5:fal.g2":"fal"}},"playoffs":{"picks":{"q1":"spi","q2":"one","q3":"fut","q4":"nip","s1":"spi","s2":"fut","third":"nip","final":"fut"},"maps":1,"base":[["fur","spi"],["vit","one"],["fut","navi"],["g2","nip"]]},"matches":{"1:100.fal":"fal","1:ast.spi":"spi","1:aur.one":"one","1:g2.vit":"g2","1:bet.nem":"bet","1:fut.mouz":"fut","1:leg.navi":"navi","1:fur.nip":"fur"}},{"id":"p2","nick":"Shaxri","swiss":{"sweep":["fur","vit"],"advance":["fal","fut","mouz","navi","nem","spi"],"out":["leg","nip"],"bracket":{"1:fut.mouz":"mouz","1:g2.vit":"vit","1:fur.nip":"fur","1:aur.one":"aur","1:ast.spi":"spi","1:bet.nem":"nem","1:100.fal":"fal","1:leg.navi":"navi","2:mouz.navi":"mouz","2:nem.vit":"vit","2:fal.fur":"fur","2:aur.spi":"spi","2:100.bet":"100","2:ast.leg":"ast","2:fut.one":"fut","2:g2.nip":"g2","3:fur.mouz":"fur","3:spi.vit":"vit","3:fal.navi":"navi","3:100.aur":"aur","3:fut.nem":"fut","3:ast.g2":"g2","3:nip.one":"one","3:bet.leg":"bet","4:g2.mouz":"mouz","4:navi.spi":"spi","4:aur.fut":"fut","4:bet.fal":"fal","4:100.nem":"nem","4:ast.one":"one","5:aur.fal":"fal","5:nem.one":"nem","5:g2.navi":"navi"}},"playoffs":null,"matches":{}},{"id":"p3","nick":"nalox0ne","swiss":{"sweep":["fur","spi"],"advance":["aur","fal","g2","mouz","navi","vit"],"out":["100","nip"],"bracket":{"1:fut.mouz":"mouz","1:g2.vit":"vit","1:fur.nip":"fur","1:aur.one":"aur","1:ast.spi":"spi","1:bet.nem":"bet","1:100.fal":"fal","1:leg.navi":"navi","2:mouz.navi":"mouz","2:fal.vit":"vit","2:bet.fur":"fur","2:aur.spi":"spi","2:100.leg":"leg","2:fut.nem":"nem","2:ast.g2":"g2","2:nip.one":"one","3:spi.vit":"spi","3:fur.mouz":"fur","3:aur.nem":"aur","3:bet.one":"bet","3:g2.navi":"g2","3:fal.leg":"fal","3:100.fut":"fut","3:ast.nip":"ast","4:bet.vit":"vit","4:fal.mouz":"fal","4:aur.g2":"aur","4:ast.fut":"ast","4:leg.nem":"nem","4:navi.one":"navi","5:g2.nem":"g2","5:ast.mouz":"mouz","5:bet.navi":"navi"}},"playoffs":null,"matches":{"1:100.fal":"fal","1:bet.nem":"bet","1:ast.spi":"spi","1:fut.mouz":"mouz","1:g2.vit":"vit","1:leg.navi":"navi","1:aur.one":"aur","1:fur.nip":"fur"}},{"id":"p4","nick":"George","swiss":null,"playoffs":null,"matches":{"1:aur.one":"aur","1:fur.nip":"nip","1:leg.navi":"navi","1:g2.vit":"vit"}}]};
+const API = 'archive';
 const STORE = 'singapore-pickem-2026:';
 const load = (key,fallback) => {
   try { return JSON.parse(localStorage.getItem(STORE+key)) ?? fallback; } catch { return fallback; }
@@ -574,16 +576,50 @@ const selected = value => ' aria-current="'+Boolean(value)+'"';
 const disabled = value => value ? ' disabled' : '';
 
 let view = 'swiss', activeRound = 1, boardKind = 'total', boardPage = 0;
-let sim = load('sim',{}), playoffDraft = load('playoffs',{picks:{},maps:null});
-let secret = load('device',''), me = null, dateFilter = 'all', timeOffset = 0;
+let practice = false, sim = load('practice-sim',{}), playoffDraft = load('practice-playoffs',{picks:{},maps:null});
+let secret = '', me = null, dateFilter = 'all', timeOffset = 0;
 let state = {matches:allMatches([]),deadlines:cutoffs(allMatches([])),closed:{},feed:null};
 let server = false, refreshed = false, latestBoard = null, boardBusy = false, pending = false, refreshing = false;
 const now = () => Date.now()+timeOffset;
 const setClosed = phase => state.closed[phase] || phaseLocked(phase,state.matches,now()) || now() >= state.deadlines[phase];
 const official = () => swiss(state.matches);
-const simulated = () => swiss(state.matches,sim);
-const base = () => playoffBase(official(),state.matches);
-let localEntry = load('local-card',null);
+const simulated = () => practice ? swiss(OPENERS,sim) : official();
+const base = () => practice ? playoffBase(simulated(),[]) : playoffBase(official(),state.matches);
+const hasPractice = () => Object.keys(sim).length>0;
+function clearPractice() {
+  sim = {};
+  playoffDraft = {picks:{},maps:null};
+  remember('practice-sim',sim);
+  remember('practice-playoffs',playoffDraft);
+  activeRound = 1;
+  bracketScroll = 0;
+  const scroller = main.querySelector('.bracket-scroll');
+  if (scroller) scroller.scrollLeft = 0;
+}
+function practiceButtons() {
+  return practice
+    ? '<button class="button" data-action="practice-clear"'+disabled(!hasPractice())+'>Clear</button><button class="button primary" data-action="practice-exit">Show results</button>'
+    : hasPractice()
+      ? '<button class="button primary" data-action="practice-open">My picks</button>'
+      : '<button class="button primary" data-action="practice-open">Clear &amp; pick</button>';
+}
+function practiceNote() {
+  const stage = stageFromBracket(simulated());
+  if (!stage) return 'Your own picks from a clean bracket. Saved only in this browser.';
+  const cards = playoffCards(base(),playoffDraft.picks);
+  const done = cards.length===8 && cards.every(m=>m.a && m.b && [m.a,m.b].includes(playoffDraft.picks[m.id]));
+  const score = scoreEntry(stage,done?playoffDraft:null,{},scoreContext(state.matches));
+  return 'Against the real results: <b>'+score.swiss+' / 24</b> Swiss'+(done?' · <b>'+score.playoffs+' / 24</b> playoffs · <b>'+score.total+' / 48</b> overall':'. Now pick the playoffs.');
+}
+function prunePlayoffs() {
+  const quarters = base();
+  if (!quarters.length) playoffDraft.picks = {};
+  else for (let step=0; step<3; step++) for (const m of playoffCards(quarters,playoffDraft.picks)) {
+    if (!m.a || !m.b || ![m.a,m.b].includes(playoffDraft.picks[m.id])) delete playoffDraft.picks[m.id];
+  }
+  remember('practice-playoffs',playoffDraft);
+}
+let localEntry = null;
 let bracketScroll = 0, standingsOpen = false;
 const savedStage = () => me?.swiss ?? (!server ? localEntry?.swiss : null);
 let viewedBracket = null, detailEntry = null;
@@ -625,15 +661,15 @@ function notice(message,style='') { return '<p class="notice '+style+'">'+messag
 function rangeState() {
   const phase = official().complete ? 'playoffs' : 'swiss';
   if (!API) return [phase,'Local Pick’Em',false];
-  if (setClosed(phase)) return [phase,'Entries locked',false];
+  if (setClosed(phase)) return [phase,'Tournament finished',false];
   if (!server) return [phase,'Local saving available',false];
   return [phase,phase === 'swiss' ? 'Stage 3 locks in' : 'Playoffs lock in',true];
 }
 function updateHeader() {
   const status = $('#connection');
   status.classList.toggle('online',server && state.feed !== 'degraded');
-  status.innerHTML = '<span class="dot"></span> '+(!API ? 'Local mode' : !server ? refreshed ? 'Local mode' : 'Connecting' : state.feed === 'degraded' ? 'Feed delayed' : 'Board online');
-  $('#sync-note').textContent = state.synced ? 'Last results check '+dateTime(state.synced) : server
+  status.innerHTML = '<span class="dot"></span> '+(!API ? 'Local mode' : !server ? refreshed ? 'Local mode' : 'Connecting' : state.feed === 'degraded' ? 'Feed delayed' : 'Final results');
+  $('#sync-note').textContent = state.synced ? 'Results saved '+dateTime(state.synced) : server
     ? state.feed === 'manual' ? 'Manual results mode' : 'Awaiting first results sync' : '';
   const [phase,format,countdown] = rangeState();
   const remaining = Math.max(0,state.deadlines[phase]-now());
@@ -653,42 +689,61 @@ function fixture(m,mode) {
     ? (m.a===win?[m.winnerMaps,m.loserMaps]:[m.loserMaps,m.winnerMaps]).join('–') : 'VS';
   return '<div class="fixture">'+teamCard(m.a,side(m.a))+'<span class="versus">'+score+'</span>'+teamCard(m.b,side(m.b))+'</div>';
 }
+function actualPlayoffPicks(quarters) {
+  const picks = {};
+  for (let step=0; step<3; step++) for (const card of playoffCards(quarters,picks)) {
+    const type = card.id[0]==='q'?'quarter':card.id[0]==='s'?'semi':card.id;
+    const match = card.a && card.b && state.matches.find(m=>m.key===matchKey(type,card.a,card.b));
+    if (isResult(match)) picks[card.id] = match.winner;
+  }
+  return picks;
+}
+function finalStandings() {
+  return '<aside class="card pad stack"><div class="section-head"><div><span class="kicker">Pick’Em</span><h3>Final standings</h3></div><button class="button" data-action="rules">Scoring</button></div><div>'+
+    archiveBoard('total').entries.map(p=>'<div class="rowline spread"><span>'+(p.rank?'#'+p.rank+' ':'')+'<button class="rank-name" data-player="'+p.id+'">'+html(p.nick)+'</button></span><span class="chip">'+(p.total===null?'No card':p.total+' pts')+'</span></div>').join('')+
+    '</div><button class="button wide" data-view="board">View leaderboard</button></aside>';
+}
 function playoffs() {
   const quarters = base();
+  if (!quarters.length && practice) return '<div class="main-grid"><section class="card pad"><span class="kicker">My picks</span><h2>Playoffs</h2>'+
+    notice('Finish all 33 Swiss series first. The eight qualifiers will appear here.')+'<div class="bracket-tools"><button class="button" data-view="swiss">Go to Swiss bracket</button>'+practiceButtons()+'</div></section>'+finalStandings()+'</div>';
   if (!quarters.length) return '<div class="main-grid"><section class="card pad"><span class="kicker">10–13 Dec · Single elimination</span><h2>Playoff Pick’Em</h2>'+
     notice('The bracket opens once all 33 Stage 3 series are confirmed. '+official().rounds.flat().filter(m=>m.confirmed).length+' of 33 confirmed.')+
     '</section>'+entryStatus()+'</div>';
   const submitted = me?.playoffs;
-  const edit = !setClosed('playoffs');
-  const ballot = edit ? playoffDraft : submitted ?? playoffDraft;
+  const edit = practice;
   const ctx = scoreContext(state.matches);
+  const ballot = practice ? playoffDraft : {picks:actualPlayoffPicks(quarters),maps:ctx.final?.loserMaps ?? null};
   const canSave = playoffCards(quarters,ballot.picks).every(m=>m.a && m.b && [m.a,m.b].includes(ballot.picks[m.id])) && [0,1,2].includes(ballot.maps);
   const cards = playoffCards(submitted?.base ?? quarters,ballot.picks).map(m=>{
     const pick = ballot.picks[m.id];
     const type = m.id[0]==='q'?'quarter':m.id[0]==='s'?'semi':m.id;
     const phaseCount = type==='quarter'?4:type==='semi'?2:1;
     const allConfirmed = ctx.winners[type].size===phaseCount;
-    const match = state.matches.find(f=>f.round===type && f.key===matchKey(type,m.a,m.b));
+    const match = !practice && state.matches.find(f=>f.round===type && f.key===matchKey(type,m.a,m.b));
     const win = ctx.winners[type].has(pick);
     const mark = submitted && win ? ' · +'+PLAYOFF_POINTS[m.id] : submitted && allConfirmed ? ' · 0' : '';
-    const option = id => 'data-play="'+m.id+'" data-id="'+id+'"'+pressed(id===pick)+(submitted&&(match?.winner===id||win&&id===pick)?' data-actual':'')+disabled(!edit);
-    return '<div class="fixture-head"><b>'+m.name+'</b><span class="chip">'+PLAYOFF_POINTS[m.id]+' pts'+mark+'</span></div><div class="fixture">'+teamCard(m.a,option(m.a))+'<span class="versus">VS</span>'+teamCard(m.b,option(m.b))+'</div>';
+    const option = id => 'data-play="'+m.id+'" data-id="'+id+'"'+pressed(id===pick)+(match?.winner===id?' data-actual':'')+disabled(!edit);
+    return '<div class="fixture-head"><b>'+m.name+'</b><span class="chip">'+PLAYOFF_POINTS[m.id]+' pts'+mark+'</span></div><div class="fixture">'+teamCard(m.a,option(m.a))+'<span class="versus">'+(isResult(match)?(match.winner===m.a?[match.winnerMaps,match.loserMaps]:[match.loserMaps,match.winnerMaps]).join('–'):'VS')+'</span>'+teamCard(m.b,option(m.b))+'</div>';
   });
-  return '<div class="main-grid"><section class="card pad"><div class="section-head"><div><span class="kicker">10–13 Dec · Single elimination</span><h2>Playoff Pick’Em</h2></div><span class="chip">24 POINTS</span></div>'+
+  return '<div class="main-grid"><section class="card pad"><div class="section-head"><div><span class="kicker">10–13 Dec · Single elimination</span><h2>'+(practice?'My playoffs':'Playoffs')+'</h2></div><div class="bracket-tools">'+practiceButtons()+'</div></div>'+
     '<div class="playoff-grid"><canvas class="routes" aria-hidden="true"></canvas><section data-route="quarters"><h3>Quarterfinals</h3>'+cards.slice(0,4).join('')+'</section><section data-route="semis"><h3>Semifinals</h3>'+cards.slice(4,6).join('')+'</section><section data-route="final-day"><h3>Final day</h3>'+cards.slice(6).join('')+'</section></div>'+
-    '<div class="spread" style="margin-top:12px"><label>Final score <select id="final-maps" class="final-score"'+disabled(!edit)+'><option value="">Select</option>'+[0,1,2].map(n=>'<option value="'+n+'" '+(ballot.maps===n?'selected':'')+'>3–'+n+'</option>').join('')+'</select></label><button class="button primary" data-submit="playoffs"'+disabled(!edit||!canSave||!server)+'>'+(!edit?'Playoffs locked':submitted?'Save playoff changes':'Save playoff bracket')+'</button></div>'+
-    notice(!edit ? 'Playoff picks are locked.' : 'Closes '+dateTime(state.deadlines.playoffs)+' · Exact final score breaks leaderboard ties.')+'</section>'+entryStatus()+'</div>';
+    (practice ? '<div class="spread" style="margin-top:12px"><label>Final score <select id="final-maps" class="final-score"><option value="">Select</option>'+[0,1,2].map(n=>'<option value="'+n+'" '+(ballot.maps===n?'selected':'')+'>3–'+n+'</option>').join('')+'</select></label></div>'+notice(practiceNote()) :
+    notice('Champion <b>'+displayName(ctx.final?.winner)+'</b> · Grand final 3–'+ballot.maps,'good'))+'</section>'+finalStandings()+'</div>';
+}
+function savedMatchPicks(m) {
+  return ARCHIVE.players.filter(p=>p.matches[m.key]).map(p=>'<span class="'+(p.matches[m.key]===m.winner?'hit':'miss')+'">'+html(p.nick)+': '+TEAM[p.matches[m.key]][2]+(p.matches[m.key]===m.winner?' ✓':' ✗')+'</span>').join(' · ');
 }
 function schedule() {
   const days = [...new Set(state.matches.map(m=>matchDate(m.start)))];
   const fixtures = state.matches.filter(m=>dateFilter==='all'||matchDate(m.start)===dateFilter);
-  return '<section class="card pad"><div class="section-head"><div><h2>Series schedule</h2><p>Times shown in Uzbekistan (UTC+5). Pick a winner before the series starts. Each correct shared pick earns 1 point.</p></div><label class="filter">Date <select id="date-filter"><option value="all">All published</option>'+days.map(day=>'<option value="'+day+'" '+(day===dateFilter?'selected':'')+'>'+calendarDate(day)+'</option>').join('')+'</select></label></div>'+
+  return '<section class="card pad"><div class="section-head"><div><h2>Series schedule</h2><p>Times shown in Uzbekistan (UTC+5). Each correct match pick earned 1 point.</p></div><label class="filter">Date <select id="date-filter"><option value="all">All published</option>'+days.map(day=>'<option value="'+day+'" '+(day===dateFilter?'selected':'')+'>'+calendarDate(day)+'</option>').join('')+'</select></label></div>'+
     (!server ? notice('You can keep private drafts here. Connect the tournament service to publish picks and score on the shared leaderboard.') : '')+
     (API && state.feed==='degraded' ? notice('Automatic results are delayed. Confirmed results and saved picks are still available.','error') : '')+
     '<div class="schedule" style="margin-top:13px">'+fixtures.map(m=>{
       const pick = matchPick(m.key);
       const flag = m.status==='running'?'LIVE':m.status==='finished'?'FINAL':m.status==='cancelled'?'CANCELLED':m.status==='postponed'?'POSTPONED':'BO'+m.bo;
-      const result = pick ? 'Your pick: '+displayName(pick)+(!server?' · Local draft':isResult(m)?pick===m.winner?' · +1 pt':' · 0 pts':matchLocked(m,now())?' · Locked':' · Public · Tap a team to change') : matchLocked(m,now())?'Picks closed':'Picks close '+dateTime(matchCutoff(m));
+      const result = pick ? 'Your pick: '+displayName(pick)+(!server?' · Local draft':isResult(m)?pick===m.winner?' · +1 pt':' · 0 pts':matchLocked(m,now())?' · Locked':' · Public · Tap a team to change') : matchLocked(m,now())?savedMatchPicks(m):'Picks close '+dateTime(matchCutoff(m));
       return '<div class="card"><div class="fixture-head"><small class="muted">'+(roundsName[m.round] ?? 'Round '+m.round)+' · '+dateTime(m.start)+'</small><span class="chip '+(m.status==='running'?'accent':'')+'">'+flag+'</span></div>'+fixture(m,'match')+
         (result?'<small class="muted">'+result+'</small>':'')+'</div>';
     }).join('')+'</div>'+(!server&&localEntry?'<button class="button" style="margin-top:12px" data-action="export-card">Download local picks</button>':'')+'</section>';
@@ -751,13 +806,31 @@ function render() {
   updateHeader();
   redrawBrackets();
 }
-async function request(path,opts={}) {
-  const response = await fetch(API+path,{...opts,cache:'no-store',signal:AbortSignal.timeout(12000),headers:{
-    ...(opts.body ? {'Content-Type':'application/json'} : {}), ...(opts.auth && secret ? {Authorization:'Bearer '+secret} : {})
-  }});
-  const result = await response.json();
-  if (!response.ok) throw new Error(result.error ?? 'Tournament service error.');
-  return result;
+function archiveEntries() {
+  const ctx = scoreContext(ARCHIVE.matches);
+  return ARCHIVE.players.map(p=>({...p,score:scoreEntry(p.swiss,p.playoffs,p.matches,ctx)}));
+}
+function archiveBoard(kind) {
+  const byMatches = kind==='matches';
+  const entries = archiveEntries().filter(p=>!byMatches || Object.keys(p.matches).length);
+  const value = p => byMatches ? [p.score.matchPoints,0] : [p.score.total,p.score.finalExact];
+  const compare = (a,b) => value(b)[0]-value(a)[0] || value(b)[1]-value(a)[1];
+  entries.sort((a,b)=>compare(a,b) || a.nick.localeCompare(b.nick));
+  return {count:entries.length,entries:entries.map(p=>{
+    const entered = byMatches || p.swiss || p.playoffs;
+    return {id:p.id,nick:p.nick,picks:p.swiss,swiss:p.score.swiss,total:p.swiss||p.playoffs?p.score.total:null,
+      matchPoints:p.score.matchPoints,champion:p.playoffs?.picks.final,
+      rank:entered?1+entries.filter(o=>compare(o,p)<0).length:null};
+  })};
+}
+async function request(path) {
+  const url = new URL(path,'https://archive.invalid');
+  if (url.pathname==='/data') return {now:Date.now(),matches:allMatches(ARCHIVE.matches),deadlines:cutoffs(allMatches(ARCHIVE.matches)),
+    closed:{swiss:true,playoffs:true},feed:'archive',synced:Date.parse(ARCHIVE.savedAt)};
+  if (url.pathname==='/leaderboard') return archiveBoard(url.searchParams.get('kind'));
+  const entry = archiveEntries().find(p=>url.pathname==='/player/'+p.id);
+  if (!entry) throw new Error('Entry not found.');
+  return structuredClone(entry);
 }
 let boardSequence = 0;
 async function refreshBoard() {
@@ -834,16 +907,14 @@ function pickSimulation(choices) {
   activeRound = round[0].round;
   for (const key of Object.keys(sim)) if (+key.split(':')[0]>activeRound) delete sim[key];
   for (const [key,id] of choices) sim[key] = id;
-  remember('sim',sim);
+  prunePlayoffs();
+  remember('practice-sim',sim);
   render();
 }
 function setPlayoff(card,id) {
-  if (setClosed('playoffs')) return;
+  if (!practice) return;
   playoffDraft.picks[card] = id;
-  for (const m of playoffCards(base(),playoffDraft.picks)) {
-    if (!m.a || !m.b || ![m.a,m.b].includes(playoffDraft.picks[m.id])) delete playoffDraft.picks[m.id];
-  }
-  remember('playoffs',playoffDraft);
+  prunePlayoffs();
   render();
   main.querySelector('[data-play="'+card+'"][data-id="'+id+'"]')?.focus({preventScroll:true});
 }
@@ -951,7 +1022,7 @@ async function submit(form) {
   }
 }
 function rules() {
-  openDialog('How scoring works','<div class="rules" style="margin-top:12px"><p><b>Stage 3 · 24 pts.</b> Exact 3–0 or 0–3 earns 3 points. A correct 3–1 or 3–2 qualifier earns 2.</p><p><b>Playoffs · 24 pts.</b> Quarterfinal winners earn 2 each, semifinal winners 3 each, third place 3, and champion 7. Picking the champion and exact grand-final map score breaks ties.</p><p><b>Overall · 48 pts.</b> Stage 3 and playoff points add together. Match Picks has a separate ranking, with 1 point per winner.</p><p><b>Deadlines.</b> Stage cards close two hours before their first series. Match picks close five minutes before the scheduled start. Saved shared picks are public immediately. Schedule changes update the relevant cutoff.</p><p><b>Entries.</b> The service uses a browser key, unique nicknames and a network limit to discourage duplicate entries. Raw IP addresses are never stored by the app.</p></div>');
+  openDialog('How scoring works','<div class="rules" style="margin-top:12px"><p><b>Stage 3 · 24 pts.</b> Exact 3–0 or 0–3 earns 3 points. A correct 3–1 or 3–2 qualifier earns 2.</p><p><b>Playoffs · 24 pts.</b> Quarterfinal winners earn 2 each, semifinal winners 3 each, third place 3, and champion 7. Picking the champion and exact grand-final map score breaks ties.</p><p><b>Overall · 48 pts.</b> Stage 3 and playoff points add together. Match Picks has a separate ranking, with 1 point per winner.</p><p><b>Deadlines.</b> Stage cards close two hours before their first series. Match picks close five minutes before the scheduled start. Saved shared picks are public immediately. Schedule changes update the relevant cutoff.</p><p><b>Entries.</b> The tournament is finished. Your own practice picks stay in this browser and do not join the leaderboard.</p></div>');
 }
 let detailSequence = 0;
 function playerDetails(entry) {
@@ -1053,12 +1124,17 @@ document.addEventListener('click',event=>{
   } else if (d.action==='export-card') exportLocalCard();
   else if (d.action==='reset-round') {
     for (const key of Object.keys(sim)) if (+key.split(':')[0]>=activeRound) delete sim[key];
-    remember('sim',sim);
+    prunePlayoffs();
+    remember('practice-sim',sim);
     render();
-  } else if (d.action==='reset-sim') {
-    sim = {};
-    activeRound = official().rounds.length;
-    remember('sim',sim);
+  } else if (d.action==='practice-open' || d.action==='practice-exit') {
+    practice = d.action==='practice-open';
+    viewedBracket = null;
+    activeRound = 1;
+    render();
+  } else if (d.action==='practice-clear') {
+    if (!confirm('Clear all your picks?')) return;
+    clearPractice();
     render();
   } else if (d.action==='seed' || d.action==='random') {
     const rounds = simulated().rounds;
@@ -1074,7 +1150,7 @@ document.addEventListener('change',event=>{
   }
   if (event.target.id==='final-maps') {
     playoffDraft.maps = event.target.value===''?null:+event.target.value;
-    remember('playoffs',playoffDraft);
+    remember('practice-playoffs',playoffDraft);
     render();
     $('#final-maps')?.focus();
   }
@@ -1124,8 +1200,6 @@ $('#hero-crests').innerHTML = ['mouz','vit','fur','spi'].map(id=>crest(id)).join
 render();
 refresh();
 setInterval(tick,1000);
-setInterval(()=>{ if (document.visibilityState==='visible') refresh(); },20000);
-document.addEventListener('visibilitychange',()=>{ if (document.visibilityState==='visible') refresh(); });
 
 </script>
 </body>
